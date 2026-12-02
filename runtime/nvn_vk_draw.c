@@ -906,6 +906,14 @@ static VkFormat tex_vkfmt(int nf, int *expand, int *decode) {
         if (bc) return nf >= 0x87 ? VK_FORMAT_BC3_SRGB_BLOCK : VK_FORMAT_BC3_UNORM_BLOCK;
         return nf >= 0x87 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
     }
+    if (nf == 0x4A || nf == 0x4C) {
+        /* [issue 131] TEST: HL_VK_BC5S_CPU=1: signed BC4 / BC5 (LM3's normal maps) decoded on the CPU and stored as RGBA8 SNORM,
+         * for a GPU whose own decoding of them is in doubt (RX 470, AMD's Windows driver).
+         * shortcut: 8 bits a component where the blocks hold about 11, 16-bit SNORM if this becomes a default */
+        static int cpu = -1;
+        if (cpu < 0) { cpu = getenv("HL_VK_BC5S_CPU") && atoi(getenv("HL_VK_BC5S_CPU")); if (cpu) printf("nvn_vk_tex: TEST (HL_VK_BC5S_CPU=1): signed BC4 / BC5 textures are decoded on the CPU and stored as RGBA8 SNORM\n"); }
+        if (cpu) { *decode = 1; return VK_FORMAT_R8G8B8A8_SNORM; }
+    }
     switch (nf) {
     case 0x31: return VK_FORMAT_S8_UINT; case 0x32: return VK_FORMAT_D16_UNORM; case 0x33: return d24 ? VK_FORMAT_X8_D24_UNORM_PACK32 : VK_FORMAT_D32_SFLOAT; case 0x34: return VK_FORMAT_D32_SFLOAT;
     case 0x35: return d24s8 ? VK_FORMAT_D24_UNORM_S8_UINT : VK_FORMAT_D32_SFLOAT_S8_UINT; case 0x36: return VK_FORMAT_D32_SFLOAT_S8_UINT;
@@ -1504,6 +1512,11 @@ static void vt_put(Tex *t, int level, int layer, int w, int h, int d, const void
         for (size_t y = 0; y < (size_t)h * d; y++)
             for (size_t x = 0; x < (size_t)w; x++) { uint8_t *o = tmp + (y * w + x) * 4 * cs; memcpy(o, (const uint8_t *)data + y * stride + x * 3 * cs, 3 * (size_t)cs); memcpy(o + 3 * cs, &one[vt->expand - 1], (size_t)cs); }
         data = tmp; size = n * 4 * cs; row_stride = 0;
+    }
+    if (rgba8 && vt->fmt == VK_FORMAT_R8G8B8A8_SNORM) {      /* [issue 131] HL_VK_BC5S_CPU: tex_decode's 0..255 for -1..1 back to signed bytes */
+        tmp = malloc(size);
+        for (size_t i = 0; i < size; i++) { int v = ((int)((const uint8_t *)data)[i] * 254 + 127) / 255 - 127; tmp[i] = (uint8_t)(int8_t)v; }
+        data = tmp;
     }
     uint64_t off = ring_raw_host(data, size);      /* may submit what was recorded so far */
     free(tmp);
