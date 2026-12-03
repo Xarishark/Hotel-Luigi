@@ -1929,8 +1929,9 @@ static void analyze(Mx *e) {
 
 /* [issue 131] TEST: HL_VK_QUADTEST bits, for a GPU where the quad neighbours of a fragment SHFL come out wrong (RX 470, AMD's
  * Windows driver: wrong texture gradients on characters): 1 = the wave loop does not rely on the votes for a lane's own
- * progress, 2 = neighbours rebuilt as floats to first order. Another translation: part of the stage hash (ssrc_hb). */
-int mx_quadtest(void) { static int v = -1; if (v < 0) v = getenv("HL_VK_QUADTEST") ? atoi(getenv("HL_VK_QUADTEST")) & 3 : 0; return v; }
+ * progress, 2 = neighbours rebuilt as floats to first order, 4 = fragment stages with forward jumps only run their blocks in
+ * order whatever their length (no wave loop, snapshots between blocks). Another translation: part of the stage hash (ssrc_hb). */
+int mx_quadtest(void) { static int v = -1; if (v < 0) v = getenv("HL_VK_QUADTEST") ? atoi(getenv("HL_VK_QUADTEST")) & 7 : 0; return v; }
 
 /* ---------------------------------------------------------------- whole shader */
 static const char *const k_prelude =
@@ -2033,7 +2034,7 @@ int mx_translate(const MxIn *in, MxOut *out) {
         if (op == MXOP_SHFL) shfl = 1;
         else if (op == MXOP_VOTE) vote = 1;
     }
-    e->seq = e->any_jump && !e->has_back && (in->stage == MX_VERTEX || (in->stage == MX_FRAGMENT && in->target == 1 && chain >= 16));
+    e->seq = e->any_jump && !e->has_back && (in->stage == MX_VERTEX || (in->stage == MX_FRAGMENT && in->target == 1 && (chain >= 16 || (mx_quadtest() & 4))));      /* [issue 131] TEST bit 4: every such stage in order */
     /* [issue 257] Fragment stages WITH jumps back run in order too (each looped stretch is a for (;;)), including stages
      * with quad SHFLs as long as NO SHFL or VOTE lies inside any loop stretch: the quad snapshots run between top-level
      * blocks (where all four lanes of every quad reconverge, as in issue 107), while the loops themselves run per-lane
