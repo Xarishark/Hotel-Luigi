@@ -2011,6 +2011,14 @@ static VkSampler sampler_get(const SamplerParams *p) {
         float want = (float)gfx_options()->aniso;
         if (want > aniso && minf >= 4 && p->cmode != 1) { aniso = want; raised++; if (raised == 1 || raised % 100 == 0) printf("nvn_vk: anisotropic_filtering=%d: %lld samplers raised so far (this one from %.0f)\n", gfx_options()->aniso, (long long)raised, p->aniso); }
     }
+    {   /* [issue 131] TEST: HL_VK_SMPTEST bits, for a GPU that seems to sample the wrong mip level: 1 = level 0 only,
+         * 2 = no anisotropic filtering at all (the game's own too), 4 = no level-of-detail bias (the game's own too) */
+        static int st = -1;
+        if (st < 0) { st = getenv("HL_VK_SMPTEST") ? atoi(getenv("HL_VK_SMPTEST")) : 0; if (st) printf("nvn_vk: TEST (HL_VK_SMPTEST=%d): samplers %s%s%s\n", st, st & 1 ? "use level 0 only; " : "", st & 2 ? "have no anisotropic filtering; " : "", st & 4 ? "have no level-of-detail bias" : ""); }
+        if (st & 1) { ci.minLod = 0; ci.maxLod = 0; }
+        if (st & 2) aniso = 1.0f;
+        if (st & 4) ci.mipLodBias = 0;
+    }
     if (aniso > 1.0f && D.f2.features.samplerAnisotropy) { ci.anisotropyEnable = VK_TRUE; ci.maxAnisotropy = aniso > V.props.limits.maxSamplerAnisotropy ? V.props.limits.maxSamplerAnisotropy : aniso; }
     if (p->cmode == 1) { ci.compareEnable = VK_TRUE; ci.compareOp = (VkCompareOp)(p->cfunc ? (p->cfunc - 1) & 7 : 7); }
     {   /* the OpenGL path can only use four border colours (bindless handles: sampler_gl); the same rounding here */
