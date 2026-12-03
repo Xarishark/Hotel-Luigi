@@ -216,6 +216,7 @@ static uint64_t ssrc_hb(const SSrc *o) {
     if (o->hdr) { h = fnv(h, "hdr3", 4); h = fnv(h, &o->hdr, 4); }      /* [witchtime] HDR: another translation per peak / white; without it the hash is the one it always was */
     if (o->stage == 1 && vk_earlyz_off()) h = fnv(h, "ez0", 3);      /* mx_translate: fragment stages without early fragment tests are another translation */
     if (o->iout) { h = fnv(h, "io1", 3); h = fnv(h, &o->iout, 4); }      /* [issue 131] integer colour targets: another translation; without them the hash is the one it always was */
+    if (o->stage == 1 && mx_quadtest()) { uint32_t qt = (uint32_t)mx_quadtest(); h = fnv(h, "qt1", 3); h = fnv(h, &qt, 4); }      /* [issue 131] HL_VK_QUADTEST is another translation */
     if (o->nograin) h = fnv(h, "ng1", 3);      /* issue 86: another translation; with the grain on the hash is the one it always was */
     if (o->notaa) h = fnv(h, "nt1", 3);        /* [hotelluigi] issue 96: LM3 TAA pass-through when upscaling is active */
     if (vk_lone_lane(o->stage)) h = fnv(h, "ll1", 3);      /* [witchtime] MxIn.lone_lane is another translation; where the GPU has subgroups in the stage the hash is the one it always was */

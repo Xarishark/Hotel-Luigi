@@ -1927,6 +1927,11 @@ static void analyze(Mx *e) {
     }
 }
 
+/* [issue 131] TEST: HL_VK_QUADTEST bits, for a GPU where the quad neighbours of a fragment SHFL come out wrong (RX 470, AMD's
+ * Windows driver: wrong texture gradients on characters): 1 = the wave loop does not rely on the votes for a lane's own
+ * progress, 2 = neighbours rebuilt as floats to first order. Another translation: part of the stage hash (ssrc_hb). */
+int mx_quadtest(void) { static int v = -1; if (v < 0) v = getenv("HL_VK_QUADTEST") ? atoi(getenv("HL_VK_QUADTEST")) & 3 : 0; return v; }
+
 /* ---------------------------------------------------------------- whole shader */
 static const char *const k_prelude =
     "#define F(x) uintBitsToFloat(x)\n#define U(x) floatBitsToUint(x)\n"
@@ -2112,6 +2117,11 @@ int mx_translate(const MxIn *in, MxOut *out) {
         if (e->uses_quad) {                      /* [issue 66] the values of the three other lanes of this quad (x across, y down, z diagonal). Derivatives, not subgroup
                                                   * quad swaps (green on an RX 6700 XT, issue 54): 16-bit halves as floats, so the differences are exact for any bits.
                                                   * mx_qneed: the snapshot bits a shuffle case reads (dispatcher only). */
+            if (mx_quadtest() & 2)                /* [issue 131] TEST: the neighbours as floats, first order (no derivative of a derivative, no exact halves) */
+                emit(&h, "uvec3 mx_quad3(uint v) { float f = F(v), sx = (uint(gl_FragCoord.x) & 1u) != 0u ? -1.0 : 1.0, sy = (uint(gl_FragCoord.y) & 1u) != 0u ? -1.0 : 1.0;\n"
+                         " float x = f + sx * dFdxFine(f), y = f + sy * dFdyFine(f);\n"
+                         " return uvec3(U(x), U(y), U(x + y - f)); }\n");
+            else
             emit(&h, "uvec3 mx_quad3(uint v) { vec2 h = vec2(float(v & 0xffffu), float(v >> 16)), sx = vec2((uint(gl_FragCoord.x) & 1u) != 0u ? -1.0 : 1.0), sy = vec2((uint(gl_FragCoord.y) & 1u) != 0u ? -1.0 : 1.0);\n"
                      " vec2 x = h + sx * dFdxFine(h), y = h + sy * dFdyFine(h), d = x + sy * dFdyFine(x);\n"
                      " return uvec3(uint(x.x + 0.5) | uint(x.y + 0.5) << 16, uint(y.x + 0.5) | uint(y.y + 0.5) << 16, uint(d.x + 0.5) | uint(d.y + 0.5) << 16); }\n");
@@ -2306,6 +2316,9 @@ int mx_translate(const MxIn *in, MxOut *out) {
             for (unsigned r = 0; r < 256; r++) if (e->qidx[r]) emit(&h, " uvec3 mq_r%u = uvec3(0u);\n", r);
         }
         else if (e->any_jump && e->uses_quad) {
+            if (mx_quadtest() & 1)                /* [issue 131] TEST: a lane the votes leave out (a helper pixel on some drivers?) still runs its own code to its end */
+                emit(&h, " uint pc = 1u;\n while (subgroupAny(pc != 0u) || pc != 0u) {\n  uint mq_need = subgroupOr(mx_qneed(pc)) | mx_qneed(pc);\n");
+            else
             emit(&h, " uint pc = 1u;\n while (subgroupAny(pc != 0u)) {\n  uint mq_need = subgroupOr(mx_qneed(pc));\n");
             for (unsigned r = 0; r < 256; r++) if (e->qidx[r]) {
                 if (e->qidx[r] <= 32) emit(&h, "  uvec3 mq_r%u = uvec3(0u); if ((mq_need & 0x%xu) != 0u) mq_r%u = mx_quad3(r%u);\n", r, 1u << (e->qidx[r] - 1), r, r);
